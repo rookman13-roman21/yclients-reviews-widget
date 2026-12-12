@@ -665,10 +665,11 @@ async function fetchYclientsStaffList(candidatePaths) {
 
 
 function parseYclientsCommentsPayload(parsed) {
+  if (parsed?.success === false) throw new Error('YClients comments rejected');
   if (parsed && Array.isArray(parsed.data)) return parsed.data;
   if (Array.isArray(parsed)) return parsed;
   if (parsed && Array.isArray(parsed.comments)) return parsed.comments;
-  return [];
+  throw new Error('YClients comments missing list');
 }
 
 function rawCommentRating(d) {
@@ -929,6 +930,7 @@ async function refreshReviewsSnapshot({ force = false, trigger = 'route' } = {})
       try { parsed = JSON.parse(await resp.text()); } catch (e) { throw new Error('YClients comments invalid JSON'); }
 
       const dataArr = parseYclientsCommentsPayload(parsed);
+      if (!dataArr.length && page === 1) throw new Error('YClients comments empty first page');
       if (!dataArr.length) break;
 
       for (const d of dataArr) {

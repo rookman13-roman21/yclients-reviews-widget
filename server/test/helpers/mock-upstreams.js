@@ -63,6 +63,7 @@ globalThis.fetch = async (url, init = {}) => {
     if (parsed.pathname.includes('/comments/')) {
       const page = Number(parsed.searchParams.get('page') || 1);
       if (state.rateLimitFromPage && page >= state.rateLimitFromPage) return json(429, { success: false }, { 'Retry-After': '7' });
+      if (state.yclients === 'missing' && page === 2) return json(200, { success: true });
       const start = (page - 1) * PAGE_SIZE;
       const data = [];
       for (let i = start; i < Math.min(state.reviews, start + PAGE_SIZE); i += 1) data.push(review(i));

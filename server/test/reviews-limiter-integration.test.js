@@ -45,6 +45,16 @@ test('forced refresh takes a lease for every page of pagination', async () => {
   assert.ok(log.includes('[reviews] Refresh finished: id=' + started[1] + ', result=ok, reviews=203, pages=2, requests=2, slowest_yclients_ms='), log);
 });
 
+test('empty first page and malformed second page keep the previous snapshot', async () => {
+  for (const [yclients, reviews] of [['ok', 0], ['missing', 203]]) {
+    await control('set', { limiter: 'grant', yclients, reviews });
+    const res = await request('GET', '/reviews?count=5&refresh=1', { admin: true });
+    assert.equal(res.status, 500);
+    assert.match(res.body.detail, /comments (empty first page|missing list)/);
+    assert.equal((await request('GET', '/reviews?count=5')).body.total, 203);
+  }
+});
+
 test('limiter refusal: nothing is sent to yClients, no report, previous snapshot is still served', async () => {
   await control('set', { limiter: 'deferred', yclients: 'ok', reviews: 1 });
   await control('reset-calls');
