@@ -31,6 +31,20 @@ const MAX_REQUEST_TIMEOUT_MS = LEASE_TTL_MS - REPORT_RESERVE_MS;
 // Клиент лимитера — неизменяемая копия и возвращает только lease_id. Срок
 // lease читается из того же ответа /lease обёрткой над fetch: протокол и
 // подпись запросов при этом не меняются.
+function reviewsApiAccess(env) {
+  const mode = env.YCLIENTS_REVIEWS_AUTH_MODE || 'legacy';
+  if (mode === 'jwt') {
+    const jwt = (env.YCLIENTS_APP_JWT || '').trim();
+    if (!/^[\w-]+\.[\w-]+\.[\w-]+$/.test(jwt)) throw new Error('Invalid reviews JWT');
+    return { origin: 'https://partner-api.yclients.ru', authorization: 'Bearer ' + jwt };
+  }
+  if (mode !== 'legacy') throw new Error('Invalid reviews authorization mode');
+  const user = env.YCLIENTS_USER_TOKEN;
+  const partner = env.YCLIENTS_PARTNER_TOKEN;
+  return { origin: 'https://api.yclients.ru',
+    authorization: partner ? 'Bearer ' + partner + (user ? ', User ' + user : '') : '' };
+}
+
 function createReviewsLimiter(environment = process.env, options = {}) {
   const leaseDeadlines = new Map();
   const baseFetch = options.fetchImpl;
@@ -127,7 +141,7 @@ function createYclientsFetch({ limiter, authorization, fetchImpl, logger = conso
     };
     let response;
     try {
-      response = await (fetchImpl || fetch)(url, { method: opts.method || 'GET', headers, signal: controller.signal });
+      response = await (fetchImpl || fetch)(url, { method: opts.method || 'GET', headers, redirect: 'error', signal: controller.signal });
     } catch (error) {
       const aborted = controller.signal.aborted;
       if (aborted) {
@@ -147,6 +161,7 @@ function createYclientsFetch({ limiter, authorization, fetchImpl, logger = conso
 }
 
 module.exports = {
+  reviewsApiAccess,
   LEASE_TTL_MS,
   MAX_REQUEST_TIMEOUT_MS,
   MIN_REQUEST_BUDGET_MS,

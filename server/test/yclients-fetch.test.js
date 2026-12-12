@@ -314,3 +314,27 @@ test('a shorter caller timeout is respected', async () => {
 
   assert.ok(h.calls[2].afterGrantMs < 150, 'aborted ' + h.calls[2].afterGrantMs + ' ms after the grant');
 });
+
+test('JWT reviews use only partner API and never follow a redirect', async () => {
+  const { reviewsApiAccess } = require('../yclients-fetch');
+  const env = { YCLIENTS_PARTNER_TOKEN: 'old', YCLIENTS_USER_TOKEN: 'user' };
+  assert.equal(reviewsApiAccess(env).authorization, 'Bearer old, User user');
+  env.YCLIENTS_REVIEWS_AUTH_MODE = 'jwt';
+  assert.throws(() => reviewsApiAccess(env));
+  env.YCLIENTS_APP_JWT = 'a.b.c';
+  const access = reviewsApiAccess(env);
+  assert.equal(access.origin, 'https://partner-api.yclients.ru');
+  let calls = 0;
+  const send = createYclientsFetch({
+    limiter: { acquire: async () => ({ leaseId: 'test' }) },
+    authorization: access.authorization,
+    fetchImpl: async (url, opts) => {
+      calls++;
+      assert.equal(opts.headers.Authorization, 'Bearer a.b.c');
+      assert.equal(opts.redirect, 'error');
+      return jsonResponse(403, {});
+    }
+  });
+  assert.equal((await send(access.origin + '/api/v1/comments/1/')).status, 403);
+  assert.equal(calls, 1);
+});

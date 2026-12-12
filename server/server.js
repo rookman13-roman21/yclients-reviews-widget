@@ -18,12 +18,12 @@ const {
   reviewClientId,
   reviewPhone
 } = require('./review-visit-enrichment');
-const { createReviewsLimiter, createYclientsFetch, isLimiterRefusal } = require('./yclients-fetch');
+const { reviewsApiAccess, createReviewsLimiter, createYclientsFetch, isLimiterRefusal } = require('./yclients-fetch');
 
 // ─── Config ──────────────────────────────────────────────────────────────────
 
 const PORT = process.env.PORT || 3000;
-const YCLIENTS_API_BASE = 'https://api.yclients.ru';
+const { origin: YCLIENTS_API_BASE, authorization: reviewsAuthorization } = reviewsApiAccess(process.env);
 const DEFAULT_TTL = 300;
 const REVIEWS_SNAPSHOT_KEY = 'reviews:snapshot:v1';
 const REVIEWS_SNAPSHOT_SCHEMA = 2;
@@ -46,8 +46,6 @@ const SITE_HEALTH_RETRY_DELAY_MS = Number(process.env.SITE_HEALTH_RETRY_DELAY_MS
 
 // Env vars (set via .env or system environment)
 const ADMIN_KEY = process.env.ADMIN_KEY || '';
-const YCLIENTS_PARTNER_TOKEN = process.env.YCLIENTS_PARTNER_TOKEN || '';
-const YCLIENTS_USER_TOKEN = process.env.YCLIENTS_USER_TOKEN || '';
 const YCLIENTS_COMPANY_ID = process.env.YCLIENTS_COMPANY_ID || '453962';
 const YCLIENTS_WEBHOOK_SECRET = process.env.YCLIENTS_WEBHOOK_SECRET || '';
 const STAFF_REFRESH_INTERVAL_HOURS = Number(process.env.STAFF_REFRESH_INTERVAL_HOURS || 6);
@@ -637,7 +635,7 @@ function getSiteHealthMonitorScript() {
 const yclientsLimiter = createReviewsLimiter(process.env);
 const yclientsFetch = createYclientsFetch({
   limiter: yclientsLimiter,
-  authorization: () => `Bearer ${YCLIENTS_PARTNER_TOKEN}` + (YCLIENTS_USER_TOKEN ? `, User ${YCLIENTS_USER_TOKEN}` : '')
+  authorization: reviewsAuthorization
 });
 
 // Tries the candidate staff endpoints in order and returns the first list.
@@ -861,9 +859,9 @@ async function refreshReviewsSnapshot({ force = false, trigger = 'route' } = {})
     return { snapshot: current, refreshed: false, reason: 'fresh' };
   }
 
-  if (!YCLIENTS_PARTNER_TOKEN) {
+  if (!reviewsAuthorization) {
     if (current) return { snapshot: current, refreshed: false, reason: 'tokens_missing_stale' };
-    throw new Error('YCLIENTS_PARTNER_TOKEN not configured');
+    throw new Error('yClients authorization not configured');
   }
 
   // A failed refresh (limiter refusal, yClients 429 or any other error) never
@@ -1610,7 +1608,7 @@ app.get('/admin/get-staff-map', async (req, res) => {
 // POST /admin/refresh-staff
 app.post('/admin/refresh-staff', async (req, res) => {
   if (!checkAdmin(req)) return res.status(401).json({ error: 'unauthorized' });
-  if (!YCLIENTS_PARTNER_TOKEN || !YCLIENTS_COMPANY_ID) return res.status(500).json({ error: 'YCLIENTS tokens missing' });
+  if (!reviewsAuthorization || !YCLIENTS_COMPANY_ID) return res.status(500).json({ error: 'YCLIENTS tokens missing' });
 
   const candidatePaths = [
     `/api/v1/staff/${encodeURIComponent(YCLIENTS_COMPANY_ID)}/`,
@@ -1688,7 +1686,7 @@ app.post('/admin/clean-short', async (req, res) => {
 // POST /admin/backfill
 app.post('/admin/backfill', async (req, res) => {
   if (!checkAdmin(req)) return res.status(401).json({ error: 'unauthorized' });
-  if (!YCLIENTS_PARTNER_TOKEN) return res.status(500).json({ error: 'YCLIENTS tokens missing' });
+  if (!reviewsAuthorization) return res.status(500).json({ error: 'YCLIENTS tokens missing' });
 
   const perPage = Math.max(1, Math.min(100, Number(req.query.per_page || 100)));
   let page = Math.max(1, Number(req.query.start_page || 1));
@@ -1755,7 +1753,7 @@ app.post('/admin/backfill', async (req, res) => {
 
 async function cronRefreshStaff() {
   try {
-    if (!YCLIENTS_PARTNER_TOKEN || !YCLIENTS_COMPANY_ID) return;
+    if (!reviewsAuthorization || !YCLIENTS_COMPANY_ID) return;
     const candidatePaths = [
       `/api/v1/staff/${encodeURIComponent(YCLIENTS_COMPANY_ID)}/`,
       `/api/v1/staff/`,
@@ -2011,7 +2009,7 @@ if (!DISABLE_CRON) {
 app.listen(PORT, '0.0.0.0', () => {
   console.log(`[server] Barista Reviews Proxy running on port ${PORT}`);
   console.log(`[server] Admin key: ${ADMIN_KEY ? 'configured' : 'NOT SET (admin endpoints disabled)'}`);
-  console.log(`[server] Yclients: partner=${YCLIENTS_PARTNER_TOKEN ? 'configured' : 'NOT SET'}, company=${YCLIENTS_COMPANY_ID}`);
+  console.log(`[server] Yclients: auth=${reviewsAuthorization ? 'configured' : 'NOT SET'}, company=${YCLIENTS_COMPANY_ID}`);
   console.log(`[server] Yclients limiter: ${yclientsLimiter.endpoint && yclientsLimiter.secret ? 'configured' : 'NOT SET (yClients requests will not be sent)'}, source=${yclientsLimiter.source}, mode=${yclientsLimiter.mode}`);
 });
 
