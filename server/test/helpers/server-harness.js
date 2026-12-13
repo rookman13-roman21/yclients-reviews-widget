@@ -123,6 +123,7 @@ async function startServer(envOverrides = {}) {
   }
 
   return {
+    baseUrl: "http://127.0.0.1:" + port,
     control,
     request,
     waitFor,
