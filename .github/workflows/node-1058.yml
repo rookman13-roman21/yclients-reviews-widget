@@ -1,0 +1,26 @@
+name: Проверка зависимостей Node 20
+on:
+  push:
+    branches: [fix/1058-node-dependencies]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20.20.2'
+      - run: |
+          test "$(npm -v)" = 10.8.2
+          npm ci --no-fund --no-audit --engine-strict
+          npm ls --all > /dev/null
+          node -p "require('body-parser/package.json').version"
+          npm test
